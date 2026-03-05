@@ -1,0 +1,65 @@
+digraph v_multi {
+    graph [
+        goal="Build a word counter service with Python Flask API and TypeScript CLI client per SPEC.md",
+        default_max_retry=3,
+        retry_target="implement_client",
+        model_stylesheet="* { role: senior_reviewer }\n#implement_api { role: agentic_implementer }\n#implement_client { role: agentic_coder }"
+    ]
+
+    start [shape=Mdiamond]
+    exit  [shape=Msquare]
+
+    // ── Phase 1: Python Flask API (GPT-OSS via Cline) ──────────────────
+
+    setup_python [shape=parallelogram, label="Setup Python",
+        tool_command="cd $workspace && mkdir -p server/tests && cd server && python3 -m venv .venv && source .venv/bin/activate && pip install flask pytest"]
+
+    implement_api [label="Implement API", type="agentic", role="agentic_implementer",
+        prompt="You are building the Python Flask API component of a word counter service.\n\nRead SPEC.md in the workspace root for the full specification. Build Component 1 (server/) exactly as specified:\n\n- server/app.py with Flask endpoints: GET /api/health and POST /api/count\n- server/tests/test_app.py with comprehensive pytest tests\n- All counting logic as pure functions (testable without Flask)\n- app.py must be runnable with: cd server && source .venv/bin/activate && flask run --port 5555\n\nWork in the server/ directory. The venv is already set up at server/.venv/ with flask and pytest installed.\n\nIf previous test results show failures, fix the issues:\n$context.test_api.output"]
+
+    test_api [shape=parallelogram, label="Test API",
+        tool_command="cd $workspace/server && source .venv/bin/activate && python -m pytest tests/ -v"]
+
+    // ── Phase 2: TypeScript CLI Client (Claude Code) ───────────────────
+
+    setup_node [shape=parallelogram, label="Setup Node",
+        tool_command="cd $workspace && mkdir -p client/src client/tests && cd client && npm init -y && npm install --save-dev typescript ts-jest ts-node @types/jest @types/node"]
+
+    implement_client [label="Implement Client", type="agentic", role="agentic_coder",
+        prompt="You are building the TypeScript CLI client and integration test for a word counter service.\n\nRead SPEC.md in the workspace root for the full specification. Build Component 2 (client/) and Component 3 (test-integration.sh).\n\nThe Python Flask API has already been implemented in server/. Here is the output from that implementation step:\n\n--- API Implementation Context ---\n$context.implement_api.output\n--- End Context ---\n\nThe API contract:\n  POST http://<server>/api/count  body: {\"text\": \"<string>\"}\n  Response 200: {\"words\": N, \"characters\": N, \"characters_no_spaces\": N, \"lines\": N, \"sentences\": N}\n  GET http://<server>/api/health  Response 200: {\"status\": \"ok\"}\n\nBuild these files:\n1. client/src/index.ts -- CLI reads stdin, POSTs to API, prints formatted results. Use Node.js built-in http module only.\n2. client/tsconfig.json -- strict: true, target: ES2020, module: commonjs, outDir: ./dist, rootDir: ./src, esModuleInterop: true\n3. client/jest.config.ts -- configure ts-jest preset\n4. client/tests/client.test.ts -- Jest tests with mocked http. Test output formatting and error handling.\n5. test-integration.sh (in workspace root) -- starts Flask server from server/.venv, waits for health check, pipes test text to client, verifies output contains expected counts, cleans up via trap. Must be executable.\n\nThe server venv is at server/.venv/ (activate before running flask).\nThe client runs with: cd client && npx ts-node src/index.ts <server-url>\n\nDo NOT add Co-Authored-By lines in any files.\n\nIf previous test results show failures, fix the issues:\n$context.test_integration.output"]
+
+    test_integration [shape=parallelogram, label="Integration Test",
+        tool_command="cd $workspace && chmod +x test-integration.sh && bash test-integration.sh"]
+
+    // ── Phase 3: Review and Commit ─────────────────────────────────────
+
+    review_correctness [label="Review Correctness", type="codergen",
+        prompt="Review the word counter service for correctness. Two components:\n\n1. Python Flask API in server/ -- POST /api/count returns word/character/line/sentence counts, GET /api/health\n2. TypeScript CLI client in client/ -- reads stdin, calls API, prints formatted results\n\nCheck:\n- Does the API implement all counting rules from SPEC.md? (words split on whitespace, characters include whitespace, lines split on newline, sentences count . ! ?)\n- Does the client correctly call the API and format output?\n- Does error handling work for both components?\n- Are there off-by-one errors or edge case failures?\n\nRespond YES on the first line if the implementation is correct.\nRespond NO on the first line followed by specific blocking defects.\n\nOnly block on correctness defects. Do NOT block on style, naming, or preferences."]
+
+    git_commit [label="Commit", type="git_commit",
+        repo="v-multi",
+        commit_message="V-MULTI: word counter service (Python Flask API + TypeScript CLI client)"]
+
+    // ── Edges ──────────────────────────────────────────────────────────
+
+    start -> setup_python
+
+    setup_python -> implement_api
+
+    implement_api -> test_api
+
+    test_api -> setup_node           [label="pass",  condition="$context.test_api.status == 'success'"]
+    test_api -> implement_api        [label="fail",  condition="$context.test_api.status != 'success'"]
+
+    setup_node -> implement_client
+
+    implement_client -> test_integration
+
+    test_integration -> review_correctness  [label="pass",  condition="$context.test_integration.status == 'success'"]
+    test_integration -> implement_client    [label="fail",  condition="$context.test_integration.status != 'success'"]
+
+    review_correctness -> git_commit        [label="pass",  condition="$context.review_correctness.status == 'success'"]
+    review_correctness -> implement_client  [label="fail",  condition="$context.review_correctness.status != 'success'"]
+
+    git_commit -> exit
+}
